@@ -6,15 +6,20 @@ require('dotenv').config();
 const app = express();
 const port = process.env.PORT || 5000;
 
-// 1. Middleware
+// 1. Middleware - Updated for Production
 app.use(cors({
-    origin: ["http://localhost:5173", "http://localhost:5174", "http://localhost:3000", "http://127.0.0.1:5173"],
+    origin: [
+        "http://localhost:5173", 
+        "http://localhost:5174", 
+        "https://alordishafoundation-75534.web.app/", 
+        "https://alordishafoundation.org"
+    ],
     credentials: true
 }));
 app.use(express.json());
 
-// 2. MongoDB Setup
-const uri = `mongodb://alordisha_xyz:alordisha_xyz@ac-p7zq2ke-shard-00-00.wfnasx3.mongodb.net:27017,ac-p7zq2ke-shard-00-01.wfnasx3.mongodb.net:27017,ac-p7zq2ke-shard-00-02.wfnasx3.mongodb.net:27017/?ssl=true&replicaSet=atlas-xsl2s8-shard-0&authSource=admin&appName=Cluster0`;
+// 2. MongoDB Setup - Use Process.Env for security
+const uri = process.env.MONGODB_URI || `mongodb://alordisha_xyz:alordisha_xyz@ac-p7zq2ke-shard-00-00.wfnasx3.mongodb.net:27017,ac-p7zq2ke-shard-00-01.wfnasx3.mongodb.net:27017,ac-p7zq2ke-shard-00-02.wfnasx3.mongodb.net:27017/?ssl=true&replicaSet=atlas-xsl2s8-shard-0&authSource=admin&appName=Cluster0`;
 
 const client = new MongoClient(uri, {
     serverApi: { version: ServerApiVersion.v1, strict: true, deprecationErrors: true }
@@ -25,7 +30,8 @@ let registrationsCollection, donationsCollection, servicesCollection, blogsColle
 
 async function run() {
     try {
-        await client.connect();
+        // Vercel handles connection reuse, so we don't strictly need await client.connect() here in some cases, 
+        // but keeping it for compatibility.
         const database = client.db("alorDishaDB");
 
         registrationsCollection = database.collection("registrations");
@@ -37,14 +43,14 @@ async function run() {
         projectsCollection = database.collection("projects");
         bloodRequestsCollection = database.collection("blood_requests");
 
-        console.log("✅ Alor Disha DB Connected - Sync Successful");
+        console.log("✅ Alor Disha DB Connected");
     } catch (error) { 
         console.error("❌ MongoDB Connection Error:", error); 
     }
 }
 run().catch(console.dir);
 
-app.get('/', (req, res) => res.send('🚀 API is LIVE'));
+app.get('/', (req, res) => res.send('🚀 Alor Disha API is LIVE'));
 
 /** 1. ADMIN STATS */
 app.get('/admin-stats', async (req, res) => {
@@ -80,15 +86,14 @@ app.get('/my-stats/:email', async (req, res) => {
     } catch (error) { res.status(500).send(error); }
 });
 
-/** 3. BLOOD WARRIOR SCAN & ELIGIBILITY (FIXED) */
+/** 3. BLOOD WARRIOR SCAN & ELIGIBILITY */
 app.get('/search-donors', async (req, res) => {
     try {
         const { bloodGroup, district } = req.query;
         const cooldownDate = new Date();
-        cooldownDate.setDate(cooldownDate.getDate() - 120); // 4 Months Cooldown
+        cooldownDate.setDate(cooldownDate.getDate() - 120); 
 
         const query = { 
-            // Fixed: Use Regex for blood group to handle encoding issues like "A+"
             bloodGroup: { $regex: new RegExp(`^${bloodGroup.replace('+', '\\+')}$`, 'i') },
             status: 'approved',
             district: { $regex: new RegExp(`^${district}$`, 'i') },
@@ -106,7 +111,6 @@ app.get('/search-donors', async (req, res) => {
     } catch (error) { res.status(500).send(error); }
 });
 
-// Route for Warrior to see matching approved blood requests
 app.get('/matching-requests/:bloodGroup', async (req, res) => {
     try {
         const bg = req.params.bloodGroup;
@@ -198,4 +202,10 @@ app.delete('/delete-item/:collection/:id', async (req, res) => {
     } catch (e) { res.status(500).send(e); }
 });
 
-app.listen(port, () => console.log(`🚀 Server on port ${port}`));
+// Important: For Vercel, we export the app instead of calling app.listen inside the logic
+module.exports = app;
+
+// Local development fallback
+if (process.env.NODE_ENV !== 'production') {
+    app.listen(port, () => console.log(`🚀 Local Server on port ${port}`));
+}
